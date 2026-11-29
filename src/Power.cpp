@@ -88,6 +88,9 @@ bool readRegister16(uint8_t reg, uint16_t& value) {
 /// @param[out] volts The voltage in V; left as it was if it can't be read.
 /// @param[out] ratePerHour The charge rate in % per hour; the same.
 void readBattery(float& volts, float& ratePerHour) {
+  // Power the I2C pull-ups and TFT rail explicitly after releasing deep-sleep holds.
+  pinMode(TFT_I2C_POWER, OUTPUT);
+  digitalWrite(TFT_I2C_POWER, HIGH);
   delay(kRailMs);
   Wire.begin(SDA, SCL, 100000);
   uint16_t vcell = 0;
@@ -111,6 +114,8 @@ void showEmpty() {
   frame.pushSprite(0, 0);
   tft.setBrightness(kMessageBrightness);
   delay(kMessageMs);
+  for (uint8_t pin : kWakeButtons) pinMode(pin, INPUT_PULLDOWN);
+  waitForRelease();  // a button still held would wake it again at once
 }
 
 /// @brief Switches off: holds the power pins low and enters deep sleep.
