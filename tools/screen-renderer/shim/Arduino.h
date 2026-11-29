@@ -108,6 +108,8 @@ class HardwareSerial {
     vfprintf(stderr, format, args);
     va_end(args);
   }
+  /// Flushes pending output.
+  void flush() { fflush(stderr); }
 };
 /// The serial port, which writes to stderr.
 extern HardwareSerial Serial;
