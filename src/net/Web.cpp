@@ -413,18 +413,21 @@ Json readJson(httpd_req_t* req) {
   return cJSON_IsObject(json.get()) ? std::move(json) : nullptr;
 }
 
-/// @brief The local address the request came in on.
+/// @brief One end of the request's socket as an IPv4 address.
 ///
 /// The server listens on IPv6, where IPv4 clients show up as IPv4-mapped
 /// addresses.
 /// @param req The request.
+/// @param peer True for the client's address, false for the local address the
+///   request came in on.
 /// @return The IPv4 address; 0.0.0.0 if there's none.
-IPAddress localAddress(httpd_req_t* req) {
+IPAddress socketAddress(httpd_req_t* req, bool peer) {
   sockaddr_storage address{};
   socklen_t length = sizeof address;
-  if (getsockname(httpd_req_to_sockfd(req), reinterpret_cast<sockaddr*>(&address), &length) != 0) {
-    return IPAddress();
-  }
+  const int fd = httpd_req_to_sockfd(req);
+  const int rc = peer ? getpeername(fd, reinterpret_cast<sockaddr*>(&address), &length)
+                      : getsockname(fd, reinterpret_cast<sockaddr*>(&address), &length);
+  if (rc != 0) return IPAddress();
   if (address.ss_family == AF_INET) {
     const auto* v4 = reinterpret_cast<const sockaddr_in*>(&address);
     const auto* b = reinterpret_cast<const uint8_t*>(&v4->sin_addr.s_addr);
@@ -439,6 +442,10 @@ IPAddress localAddress(httpd_req_t* req) {
 }
 
 /// @brief Whether the request came through the setup hotspot.
+///
+/// Checks both the local address and that the client lies on the hotspot's
+/// `/24` subnet, so a device on the station network can't reach the hotspot's
+/// address through the weak host model while both interfaces are up.
 /// @param req The request.
 bool viaHotspot(httpd_req_t* req) {
   IPAddress hotspot;
@@ -447,7 +454,9 @@ bool viaHotspot(httpd_req_t* req) {
     if (!ctx.wifi->setupActive()) return false;
     hotspot = ctx.wifi->hotspotIp();
   }
-  return localAddress(req) == hotspot;
+  if (socketAddress(req, false) != hotspot) return false;
+  const IPAddress peer = socketAddress(req, true);
+  return peer[0] == hotspot[0] && peer[1] == hotspot[1] && peer[2] == hotspot[2];
 }
 
 /// @brief Whether a password given is the right one.
