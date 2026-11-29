@@ -137,6 +137,7 @@ void WifiService::loop(uint32_t nowMs) {
     disconnectPending_ = false;
     if (settings_->wifiEnabled && store_.size() > 0 && state_ != WifiState::Off &&
         store_.find(ssid_) == nullptr) {
+      waitingDisconnect_ = false;
       WiFi.disconnect();
       searchLater(nowMs);
     }
@@ -194,6 +195,7 @@ void WifiService::updateMode(uint32_t nowMs) {
     WiFi.mode(WIFI_OFF);
     state_ = WifiState::Off;
     ssid_[0] = '\0';
+    waitingDisconnect_ = false;
     scanning_ = scanRequested_ = scanToConnect_ = false;
     Serial.println("Wi-Fi: off");
     return;
@@ -288,10 +290,22 @@ void WifiService::connectNext(uint32_t nowMs) {
     searchLater(nowMs);
     return;
   }
-  const Attempt& a = attempts_[nextAttempt_++];
+  const Attempt& a = attempts_[nextAttempt_];
   strlcpy(ssid_, a.network.ssid, sizeof ssid_);
   Serial.printf("Wi-Fi: connecting to %s\n", ssid_);
-  WiFi.disconnect(false, false, kDisconnectWaitMs);
+  const bool wasConnected = WiFi.status() == WL_CONNECTED;
+  WiFi.disconnect(false, false, 0);
+  if (wasConnected) {
+    waitingDisconnect_ = true;
+    disconnectStartMs_ = nowMs;
+    state_ = WifiState::Connecting;
+    return;
+  }
+  beginAttempt(nowMs);
+}
+
+void WifiService::beginAttempt(uint32_t nowMs) {
+  const Attempt& a = attempts_[nextAttempt_++];
   failures_ = 0;
   lastReason_ = 0;
   const FixedAddress& f = a.network.address;
@@ -309,6 +323,12 @@ void WifiService::connectNext(uint32_t nowMs) {
 }
 
 void WifiService::pollConnecting(uint32_t nowMs) {
+  if (waitingDisconnect_) {
+    if (WiFi.status() == WL_CONNECTED && nowMs - disconnectStartMs_ < kDisconnectWaitMs) return;
+    waitingDisconnect_ = false;
+    beginAttempt(nowMs);
+    return;
+  }
   if (WiFi.status() == WL_CONNECTED) {
     onConnected(nowMs);
     return;
@@ -425,6 +445,7 @@ bool WifiService::fixedAddress() const {
 
 void WifiService::forgetAll() {
   disconnectPending_ = false;
+  waitingDisconnect_ = false;
   store_.clear();
   failedSsid_[0] = '\0';
   if (state_ == WifiState::Connected || state_ == WifiState::Connecting) {
@@ -443,6 +464,7 @@ void WifiService::deferOff() {
 void WifiService::startSetup() {
   if (setupActive()) return;
   disconnectPending_ = false;
+  waitingDisconnect_ = false;
   if (!settings_->wifiEnabled) {
     settings_->wifiEnabled = true;
     settings::save(*settings_);
@@ -481,6 +503,7 @@ void WifiService::stopSetup() {
   dns_.stop();
   if (testing_) {
     testing_ = false;
+    waitingDisconnect_ = false;
     WiFi.disconnect();
     state_ = WifiState::Searching;
     ssid_[0] = '\0';
