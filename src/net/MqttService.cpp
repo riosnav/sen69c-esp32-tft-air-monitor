@@ -178,7 +178,7 @@ void MqttService::loop(const SensorSnapshot& snapshot, const aq::AirQuality& air
     start();
   }
   logChanges();
-  if (!connected_) return;
+  if (!connected_ || wifi_->state() != WifiState::Connected) return;
 
   if (justConnected_.exchange(false) || strcmp(announcedName_, settings_->name) != 0 ||
       announcedBattery_ != battery_->present()) {
@@ -197,7 +197,7 @@ MqttState MqttService::state() const {
   // Without Wi-Fi the client may take a keepalive (up to 90 s) to notice.
   if (wifi_->state() != WifiState::Connected) return MqttState::Waiting;
   if (connected_) return MqttState::Connected;
-  if (client_ == nullptr || wifi_->state() != WifiState::Connected) return MqttState::Waiting;
+  if (client_ == nullptr) return MqttState::Waiting;
   return error_ == Error::None ? MqttState::Connecting : MqttState::Failed;
 }
 
