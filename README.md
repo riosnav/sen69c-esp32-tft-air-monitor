@@ -409,8 +409,20 @@ sensor is on I²C address `0x6B`.
 The hardware-independent logic (`lib/aqcore`: limits, history, buttons, comfort maths; `lib/netcore`: choosing
 which Wi-Fi network to join, the delays after wrong web passwords, checking fixed addresses; `lib/powercore`:
 what the battery readings mean: whether one is connected and charging, the warnings, when to switch off) has
-Unity tests that run on the board. With native USB the serial port disappears while the board restarts, so upload
-and test in two steps:
+Unity tests that run either on a PC (without the hardware, using `tools/host-tests`) or on the
+board.
+
+On a PC:
+
+```sh
+tools/host-tests/run.sh          # Linux / macOS
+```
+
+```powershell
+tools\host-tests\run.ps1         # Windows (Visual Studio C++ tools)
+```
+
+On the board (with native USB the serial port disappears while the board restarts, so upload and test in two steps):
 
 ```sh
 pio test --without-testing      # build and flash the test firmware

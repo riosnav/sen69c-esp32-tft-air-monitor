@@ -4,7 +4,8 @@
 /// @brief Unit tests for the hardware-independent logic in lib/aqcore,
 /// lib/netcore and lib/powercore.
 ///
-/// Run on the board with `pio test`.
+/// Run on a PC with `tools/host-tests` (`run.ps1` / `run.sh`), or on the board
+/// with `pio test`.
 
 #include <AirQuality.h>
 #include <BatteryWatch.h>
