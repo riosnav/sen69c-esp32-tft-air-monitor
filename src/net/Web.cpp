@@ -874,8 +874,9 @@ bool printable(const char* text) {
 /// @return nullptr, or what's wrong, for people.
 const char* parseSettings(const cJSON* json, Settings& s) {
   const cJSON* f;
-  if (const char* name = stringField(json, "name")) {
-    const size_t length = strlen(name);
+  if ((f = field(json, "name"))) {
+    const char* name = cJSON_IsString(f) ? f->valuestring : nullptr;
+    const size_t length = name != nullptr ? strlen(name) : 0;
     if (length == 0 || length >= sizeof s.name) {
       return "Name: 1 to 31 characters (letters with accents count as 2)";
     }
