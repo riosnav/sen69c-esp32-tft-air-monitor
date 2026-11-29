@@ -328,7 +328,7 @@ void Ui::drawTitle(const char* title) {
   } else if (snapshot_.state == SensorState::NotFound) {
     drawRichRight(frame_, "No sensor", kRight, kTitleBaseline, theme::kAlarm);
   } else {
-    const Level level = aq_->overall();
+    const Level level = warmingUp() ? Level::Unknown : aq_->overall();
     const char* name = theme::levelName(level);
     const int width = richWidth(frame_, name) + 12;
     frame_.fillRoundRect(kRight - width, 2, width, 14, 4, theme::levelColor(level));
