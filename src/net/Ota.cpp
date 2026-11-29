@@ -41,10 +41,15 @@ void Ota::begin() {
 }
 
 void Ota::loop(bool connected, bool offline, uint32_t nowMs) {
-  OtaState confirming = OtaState::Confirming;
-  if (static_cast<int32_t>(nowMs - deadlineMs_) >= 0 &&
-      state_.compare_exchange_strong(confirming, OtaState::TimedOut)) {
-    Serial.println("OTA: not confirmed on the monitor; update discarded");
+  // Check the state before reading deadlineMs_: finish() sets deadlineMs_
+  // before Confirming, so observing Confirming first ensures the deadline is
+  // current rather than an expired one from an earlier update.
+  if (state_.load() == OtaState::Confirming &&
+      static_cast<int32_t>(nowMs - deadlineMs_.load()) >= 0) {
+    OtaState confirming = OtaState::Confirming;
+    if (state_.compare_exchange_strong(confirming, OtaState::TimedOut)) {
+      Serial.println("OTA: not confirmed on the monitor; update discarded");
+    }
   }
 
   if (!probation_) return;
