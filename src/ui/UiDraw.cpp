@@ -479,18 +479,30 @@ void Ui::drawComfort() {
   const float t = m[Metric::Temperature];
   const float rh = m[Metric::Humidity];
 
-  // Temperature on the left, humidity right-aligned, so they never meet.
+  // Temperature on the left, humidity right-aligned; shrink both when wide
+  // values (e.g. triple-digit degF) wouldn't fit side by side.
+  const String temp = valueText(Metric::Temperature, t);
+  const String hum = valueText(Metric::Humidity, rh);
   frame_.setFont(kBody);
   drawRich(frame_, "Temperature", kLeft, 33, theme::kMuted);
   drawRichRight(frame_, "Humidity", kRight, 33, theme::kMuted);
+  frame_.setFont(kMedium);
+  const int unitsWidth = richWidth(frame_, unitText(Metric::Temperature)) +
+                         richWidth(frame_, "%") + 6;
   frame_.setFont(kHuge);
-  const int w = drawRich(frame_, valueText(Metric::Temperature, t).c_str(), kLeft, 72,
+  const lgfx::IFont* valueFont =
+      richWidth(frame_, temp.c_str()) + richWidth(frame_, hum.c_str()) + unitsWidth + 8 >
+              kRight - kLeft
+          ? kLarge
+          : kHuge;
+  frame_.setFont(valueFont);
+  const int w = drawRich(frame_, temp.c_str(), kLeft, 72,
                          theme::levelColor(aq_->level(Metric::Temperature)));
   frame_.setFont(kMedium);
   drawRich(frame_, unitText(Metric::Temperature), kLeft + w + 3, 72, theme::kMuted);
   const int percentWidth = drawRichRight(frame_, "%", kRight, 72, theme::kMuted);
-  frame_.setFont(kHuge);
-  drawRichRight(frame_, valueText(Metric::Humidity, rh).c_str(), kRight - percentWidth - 3, 72,
+  frame_.setFont(valueFont);
+  drawRichRight(frame_, hum.c_str(), kRight - percentWidth - 3, 72,
                 theme::levelColor(aq_->level(Metric::Humidity)));
 
   frame_.setFont(kBody);
@@ -840,7 +852,9 @@ void Ui::drawSetup() {
       const String host = String(device::hostname()) + ".local";
       drawPlain(frame_, host.c_str(), kLeft, 78, theme::kMuted);
       drawPlain(frame_, w.ip().toString().c_str(), kLeft, 94, theme::kMuted);
-      const String password = String("Web password  ") + settings_->webPassword;
+      const String password = settings_->webPassword[0] != '\0'
+                                  ? String("Web password  ") + settings_->webPassword
+                                  : String("No web password");
       drawPlain(frame_, password.c_str(), kLeft, 112, theme::kMuted, kRight - kLeft);
       frame_.setFont(kSmall);
       drawRich(frame_, "D1: done", kLeft, 129, theme::kMuted);
@@ -1093,8 +1107,10 @@ void Ui::drawBatteryAlert() {
   frame_.drawRect(x + 1, y + 1, w - 2, h - 2, color);
   frame_.setFont(kMedium);
   drawRich(frame_, veryLow ? "Battery very low" : "Battery low", x + 8, y + 23, color);
+  const float percent = battery_->percent();
+  const String percentText = std::isnan(percent) ? String("--") : number(percent, 0);
   frame_.setFont(kHuge);
-  const int vw = drawRich(frame_, number(battery_->percent(), 0).c_str(), x + 8, y + 65, theme::kText);
+  const int vw = drawRich(frame_, percentText.c_str(), x + 8, y + 65, theme::kText);
   frame_.setFont(kBody);
   drawRich(frame_, "%", x + 8 + vw + 4, y + 65, theme::kMuted);
   drawRich(frame_, "Connect USB power", x + 8, y + 85, theme::kText);
