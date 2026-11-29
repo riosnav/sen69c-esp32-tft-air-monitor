@@ -18,15 +18,16 @@ bool Thresholds::any() const {
          !std::isnan(alarmLow);
 }
 
-Level evaluate(float value, const Thresholds& t, Level previous) {
+Level evaluate(float value, const Thresholds& t, Level previous, int8_t previousSide) {
   if (std::isnan(value)) return Level::Unknown;
 
-  // With limits on both sides, hysteresis only applies on the side the value
-  // is on; otherwise leaving "too dry" could briefly count as "too humid".
-  bool twoSided = !std::isnan(t.warnLow) && !std::isnan(t.warnHigh);
-  float middle = twoSided ? (t.warnLow + t.warnHigh) / 2 : NAN;
-  bool upperSide = !twoSided || value >= middle;
-  bool lowerSide = !twoSided || value < middle;
+  // With limits on both sides, hysteresis only applies on the side the
+  // previous level came from, so jumping across the range can't carry
+  // hysteresis from the opposite side.
+  const bool twoSided = !std::isnan(t.warnLow) && !std::isnan(t.warnHigh);
+  const float middle = twoSided ? (t.warnLow + t.warnHigh) / 2 : NAN;
+  const bool upperSide = previousSide != 0 ? previousSide > 0 : (!twoSided || value >= middle);
+  const bool lowerSide = previousSide != 0 ? previousSide < 0 : (!twoSided || value < middle);
 
   auto high = [&](float limit, Level level) {
     return !std::isnan(limit) &&
@@ -73,9 +74,18 @@ AirQuality::AirQuality() {
 void AirQuality::update(const Measurement& m) {
   overall_ = Level::Unknown;
   for (Metric metric : kPriority) {
-    size_t i = idx(metric);
-    levels_[i] = evaluate(m.values[i], thresholds_[i], levels_[i]);
-    if (thresholds_[i].any() && levels_[i] > overall_) {
+    const size_t i = idx(metric);
+    const Thresholds& t = thresholds_[i];
+    const float value = m.values[i];
+    levels_[i] = evaluate(value, t, levels_[i], sides_[i]);
+    if (levels_[i] <= Level::Good) {
+      sides_[i] = 0;
+    } else if (!std::isnan(t.warnLow) && !std::isnan(t.warnHigh)) {
+      sides_[i] = value >= (t.warnLow + t.warnHigh) / 2 ? 1 : -1;
+    } else {
+      sides_[i] = !std::isnan(t.warnHigh) || !std::isnan(t.alarmHigh) ? 1 : -1;
+    }
+    if (t.any() && levels_[i] > overall_) {
       overall_ = levels_[i];
       worst_ = metric;
     }
