@@ -928,21 +928,34 @@ function drawChart() {
   // this browser's time zone.
   const week = chart.range === 'week';
   const narrow = width < 480;
-  const minutes = { hour: narrow ? 15 : 10, day: (narrow ? 6 : 3) * 60, week: (narrow ? 2 : 1) * 24 * 60 }[chart.range];
-  const interval = minutes * 60000;
   const timeText = (t, withDay) => new Date(t).toLocaleString([], withDay ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
-  const zone = new Date(end).getTimezoneOffset() * 60000;
   g.textAlign = 'center';
   g.textBaseline = 'top';
-  for (let t = Math.ceil((start - zone) / interval) * interval + zone; t <= end; t += interval) {
+  const drawTick = (t, label) => {
     const xx = Math.round(x(t)) + 0.5;
     g.beginPath();
     g.moveTo(xx, top);
     g.lineTo(xx, bottom);
     g.stroke();
-    const label = week ? new Date(t).toLocaleDateString([], { weekday: 'short', day: 'numeric' }) : timeText(t, false);
     const half = g.measureText(label).width / 2;
     g.fillText(label, Math.min(Math.max(xx, left + half), right - half), bottom + 6);
+  };
+  if (week) {
+    // Step by local calendar days so midnight ticks stay at 00:00 across DST changes.
+    const dayStep = narrow ? 2 : 1;
+    const d = new Date(start);
+    d.setHours(0, 0, 0, 0);
+    if (d.getTime() < start) d.setDate(d.getDate() + 1);
+    for (; d.getTime() <= end; d.setDate(d.getDate() + dayStep)) {
+      drawTick(d.getTime(), d.toLocaleDateString([], { weekday: 'short', day: 'numeric' }));
+    }
+  } else {
+    const minutes = { hour: narrow ? 15 : 10, day: (narrow ? 6 : 3) * 60 }[chart.range];
+    const interval = minutes * 60000;
+    const zone = new Date(end).getTimezoneOffset() * 60000;
+    for (let t = Math.ceil((start - zone) / interval) * interval + zone; t <= end; t += interval) {
+      drawTick(t, timeText(t, false));
+    }
   }
 
   // The tolerance band, shaded, for each stretch of data.
