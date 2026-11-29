@@ -306,6 +306,18 @@ esp_err_t sendText(httpd_req_t* req, const char* status, const char* text) {
   return httpd_resp_sendstr(req, text);
 }
 
+/// @brief Answers with plain text and closes the connection, so an unread
+/// request body isn't taken for a next request on a keep-alive connection.
+/// @param req The request.
+/// @param status The HTTP status, e.g. "400 Bad Request".
+/// @param text The text.
+/// @return ESP_FAIL, so the server closes the connection after sending.
+esp_err_t sendAndClose(httpd_req_t* req, const char* status, const char* text) {
+  httpd_resp_set_hdr(req, "Connection", "close");
+  sendText(req, status, text);
+  return ESP_FAIL;
+}
+
 /// @brief Answers 400 Bad Request, saying why.
 /// @param req The request.
 /// @param reason What's wrong, for people.
@@ -327,9 +339,11 @@ bool fromPage(httpd_req_t* req) { return httpd_req_get_hdr_value_len(req, "X-Req
 /// @brief Answers 403 to a request that changes something without the
 /// `X-Requested-With` header (see fromPage()).
 /// @param req The request.
-/// @return ESP_OK, or an error to close the connection.
+/// @return ESP_OK, or ESP_FAIL to close the connection when a body went unread.
 esp_err_t notFromPage(httpd_req_t* req) {
-  return sendText(req, "403 Forbidden", "Requests that change something need an X-Requested-With header.");
+  constexpr const char* kText = "Requests that change something need an X-Requested-With header.";
+  return req->content_len > 0 ? sendAndClose(req, "403 Forbidden", kText)
+                              : sendText(req, "403 Forbidden", kText);
 }
 
 /// @brief Answers 204 No Content: done.
@@ -506,6 +520,10 @@ bool authorized(httpd_req_t* req) {
 /// @param req The request.
 /// @return ESP_OK, or an error to close the connection.
 esp_err_t refuse(httpd_req_t* req) {
+  const bool close = req->content_len > 0;
+  auto reply = [&](const char* status, const char* text) {
+    return close ? sendAndClose(req, status, text) : sendText(req, status, text);
+  };
   const uint32_t waitS = (guard.waitMs(uptimeMs()) + 999) / 1000;
   if (waitS > 0) {
     char retryAfter[12];
@@ -518,7 +536,7 @@ esp_err_t refuse(httpd_req_t* req) {
       snprintf(text, sizeof text, "Too many wrong passwords. Try again in %u min.",
                static_cast<unsigned>((waitS + 59) / 60));
     }
-    return sendText(req, "429 Too Many Requests", text);
+    return reply("429 Too Many Requests", text);
   }
   // The web page asks for the password itself (the browser's prompt would also
   // ask for a user name) and marks its requests; anything else, such as curl
@@ -526,8 +544,8 @@ esp_err_t refuse(httpd_req_t* req) {
   if (httpd_req_get_hdr_value_len(req, "X-Requested-With") == 0) {
     httpd_resp_set_hdr(req, "WWW-Authenticate", "Basic realm=\"Air Monitor\", charset=\"UTF-8\"");
   }
-  return sendText(req, "401 Unauthorized",
-                  "This needs the web password shown on the monitor's Wi-Fi page.");
+  return reply("401 Unauthorized",
+               "This needs the web password shown on the monitor's Wi-Fi page.");
 }
 
 // ---------------------------------------------------------------- pages
@@ -941,7 +959,7 @@ esp_err_t postSettings(httpd_req_t* req) {
   if (!fromPage(req)) return notFromPage(req);
   if (!authorized(req)) return refuse(req);
   const Json json = readJson(req);
-  if (!json) return badRequest(req, "Expected a JSON object");
+  if (!json) return sendAndClose(req, "400 Bad Request", "Expected a JSON object");
   // Replies go out after the lock is released: a slow client mustn't stall the loop.
   Json reply(cJSON_CreateObject());
   const char* error;
@@ -973,7 +991,8 @@ esp_err_t postAction(httpd_req_t* req) {
   if (!fromPage(req)) return notFromPage(req);
   if (!authorized(req)) return refuse(req);
   const Json json = readJson(req);
-  const char* action = json ? stringField(json.get(), "action") : nullptr;
+  if (!json) return sendAndClose(req, "400 Bad Request", "Expected {\"action\": ...}");
+  const char* action = stringField(json.get(), "action");
   if (action == nullptr) return badRequest(req, "Expected {\"action\": ...}");
   if (strcmp(action, "cleanFan") == 0) {
     ctx.sensor->cleanFan();
@@ -1174,7 +1193,8 @@ esp_err_t postWifi(httpd_req_t* req) {
   if (!fromPage(req)) return notFromPage(req);
   if (!authorized(req)) return refuse(req);
   const Json json = readJson(req);
-  const char* action = json ? stringField(json.get(), "action") : nullptr;
+  if (!json) return sendAndClose(req, "400 Bad Request", "Expected {\"action\": ...}");
+  const char* action = stringField(json.get(), "action");
   if (action == nullptr) return badRequest(req, "Expected {\"action\": ...}");
   const char* error;
   {
@@ -1265,7 +1285,7 @@ esp_err_t postMqtt(httpd_req_t* req) {
   if (!fromPage(req)) return notFromPage(req);
   if (!authorized(req)) return refuse(req);
   const Json json = readJson(req);
-  if (!json) return badRequest(req, "Expected a JSON object");
+  if (!json) return sendAndClose(req, "400 Bad Request", "Expected a JSON object");
   Json reply(cJSON_CreateObject());
   const char* error;
   {
@@ -1312,11 +1332,15 @@ esp_err_t getOta(httpd_req_t* req) {
 esp_err_t postOta(httpd_req_t* req) {
   if (!fromPage(req)) return notFromPage(req);
   if (!authorized(req)) return refuse(req);
-  if (const char* error = ctx.ota->start(req->content_len)) return badRequest(req, error);
+  if (const char* error = ctx.ota->start(req->content_len)) {
+    return sendAndClose(req, "400 Bad Request", error);
+  }
   std::unique_ptr<uint8_t[]> buffer(new (std::nothrow) uint8_t[kOtaChunkBytes]);
   if (!buffer) {
     ctx.ota->abort();
-    return httpd_resp_send_500(req);
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_send_500(req);
+    return ESP_FAIL;
   }
   size_t remaining = req->content_len;
   while (remaining > 0) {
@@ -1334,7 +1358,9 @@ esp_err_t postOta(httpd_req_t* req) {
       }
       received += n;
     }
-    if (const char* error = ctx.ota->write(buffer.get(), received)) return badRequest(req, error);
+    if (const char* error = ctx.ota->write(buffer.get(), received)) {
+      return sendAndClose(req, "400 Bad Request", error);
+    }
     remaining -= received;
   }
   if (const char* error = ctx.ota->finish()) return badRequest(req, error);
