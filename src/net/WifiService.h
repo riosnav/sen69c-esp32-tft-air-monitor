@@ -91,12 +91,16 @@ class WifiService {
   /// While searching, and the setup hotspot isn't up, it's looked for at once.
   /// @param network The network.
   void save(const WifiCredentials& network);
-  /// @brief Forgets a saved network, and leaves it if it's the one in use.
+  /// @brief Forgets a saved network, and leaves it shortly after if it's the
+  /// one in use, so a web request can still be answered first.
   /// @param ssid Its name.
   /// @return Whether it was saved.
   bool forget(const char* ssid);
   /// Forgets every saved network, and leaves the one in use.
   void forgetAll();
+  /// @brief Delays turning Wi-Fi off for a moment, so a web request that
+  /// switched it off can still be answered.
+  void deferOff();
   /// @brief Sets a fixed address for a saved network.
   ///
   /// Rejoins it if it's the network in use, so the new address applies at
@@ -266,4 +270,6 @@ class WifiService {
   uint32_t setupStopAtMs_ = 0;     ///< When to stop it, as millis().
   bool rejoinPending_ = false;  ///< To rejoin with a new address; see setAddress().
   uint32_t rejoinAtMs_ = 0;     ///< When to rejoin, as millis().
+  bool disconnectPending_ = false;  ///< To leave the network or switch off; see forget(), deferOff().
+  uint32_t disconnectAtMs_ = 0;     ///< When to leave or switch off, as millis().
 };
