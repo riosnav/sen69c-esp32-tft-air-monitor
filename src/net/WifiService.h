@@ -189,6 +189,10 @@ class WifiService {
   /// later.
   /// @param nowMs The time, as millis().
   void connectNext(uint32_t nowMs);
+  /// @brief Starts `WiFi.begin()` for the current attempt once any previous
+  /// connection has closed.
+  /// @param nowMs The time, as millis().
+  void beginAttempt(uint32_t nowMs);
   /// @brief Checks on the network being tried: joined, or failed.
   ///
   /// A wrong password or a missing network fails at once; anything else gets
@@ -238,6 +242,8 @@ class WifiService {
   size_t attemptCount_ = 0;
   size_t nextAttempt_ = 0;     ///< The next one to try, in attempts_.
   uint32_t attemptStartMs_ = 0;  ///< When the current try started, as millis().
+  bool waitingDisconnect_ = false;  ///< Waiting for the old link to close before WiFi.begin().
+  uint32_t disconnectStartMs_ = 0;  ///< When that disconnect started, as millis().
   uint32_t nextScanMs_ = 0;    ///< When to scan again while searching, as millis().
   uint32_t retryDelayMs_ = 0;  ///< The wait before the next search after this one, in ms.
   // Set by the Wi-Fi event task when a connection attempt fails.
