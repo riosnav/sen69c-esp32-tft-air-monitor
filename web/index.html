@@ -108,7 +108,7 @@ footer { color: var(--muted); font-size: 12px; margin-top: 30px; }
   <h2>Settings</h2>
   <p class="hint">Changes ask for the web password shown on the monitor's Wi-Fi page.</p>
 
-  <details class="card">
+  <details class="card" id="section-settings">
     <summary>Display and sensor</summary>
     <form id="settings">
       <label>Name <input type="text" name="deviceName" maxlength="31" required></label>
@@ -141,7 +141,7 @@ footer { color: var(--muted); font-size: 12px; margin-top: 30px; }
     </form>
   </details>
 
-  <details class="card">
+  <details class="card" id="section-wifi">
     <summary>Wi-Fi networks</summary>
     <p id="wifi-status"></p>
     <p class="hint">The monitor joins the strongest saved network in range, and works without Wi-Fi elsewhere.</p>
@@ -170,7 +170,7 @@ footer { color: var(--muted); font-size: 12px; margin-top: 30px; }
     <p class="hint">To set up Wi-Fi from a phone instead: on the monitor, hold D1 for the settings and choose <em>Set up Wi-Fi</em>.</p>
   </details>
 
-  <details class="card">
+  <details class="card" id="section-mqtt">
     <summary>Home Assistant</summary>
     <p id="mqtt-status"></p>
     <p class="hint">Sends the readings every 30 s to Home Assistant through an MQTT broker, such as its Mosquitto add-on. The monitor then appears in Home Assistant by itself, as a device with a sensor for each value.</p>
@@ -180,6 +180,7 @@ footer { color: var(--muted); font-size: 12px; margin-top: 30px; }
       <label>Port <input type="number" name="port" min="1" max="65535"></label>
       <label>User name <input type="text" name="user" maxlength="64" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
       <label>Password <input type="password" name="password" maxlength="64" autocomplete="new-password"></label>
+      <label class="check"><input type="checkbox" name="noPassword"> No broker password</label>
       <button class="primary">Save</button>
       <p id="mqtt-msg" class="msg"></p>
     </form>
@@ -1330,6 +1331,7 @@ async function loadMqtt() {
   f.user.value = m.user;
   f.password.value = '';
   f.password.placeholder = m.passwordSet ? 'unchanged' : '';
+  f.noPassword.checked = false;
   $('#mqtt-status').textContent = `Status: ${mqttText(m)}.`;
 }
 
@@ -1337,9 +1339,11 @@ $('#mqtt').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target.elements;
   const body = { enabled: f.enabled.checked, host: f.host.value.trim(), port: Number(f.port.value), user: f.user.value.trim() };
-  if (f.password.value) body.password = f.password.value;
+  if (f.noPassword.checked) body.password = '';
+  else if (f.password.value) body.password = f.password.value;
   try {
     await post('/api/mqtt', body);
+    f.noPassword.checked = false;
     message('mqtt-msg', 'Saved.');
     loadMqtt();
   } catch (err) {
@@ -1393,11 +1397,14 @@ $('#restart').addEventListener('click', () => {
 // ---------------------------------------------------------------- firmware
 
 $('#upload').addEventListener('click', async () => {
+  const button = $('#upload');
   const file = $('#firmware').files[0];
   if (!file) return message('ota-msg', 'Choose a firmware.bin file first.', true);
+  button.disabled = true;
   try {
     await authorize();
   } catch (err) {
+    button.disabled = false;
     return message('ota-msg', err.message, true);
   }
   const bar = $('#ota-progress');
@@ -1412,19 +1419,22 @@ $('#upload').addEventListener('click', async () => {
     if (xhr.status === 202) {
       bar.hidden = true;
       message('ota-msg', xhr.responseText);
-      waitForConfirmation();
+      waitForConfirmation(button);
     } else {
       bar.hidden = true;
+      button.disabled = false;
       message('ota-msg', xhr.responseText || `Update failed (${xhr.status})`, true);
     }
   });
   xhr.addEventListener('error', () => {
     bar.hidden = true;
+    button.disabled = false;
     message('ota-msg', 'Upload failed: the connection was lost.', true);
   });
   xhr.timeout = 5 * 60000;  // far more than an upload takes over Wi-Fi
   xhr.addEventListener('timeout', () => {
     bar.hidden = true;
+    button.disabled = false;
     message('ota-msg', 'Upload failed: the monitor stopped answering.', true);
   });
   xhr.send(file);
@@ -1434,9 +1444,11 @@ $('#upload').addEventListener('click', async () => {
  * After the upload, the monitor waits for someone to hold one of its buttons:
  * polls /api/ota every second and says how it goes. Once it's accepted, the
  * page reloads 20 s later, when the monitor has restarted.
+ * @param {HTMLButtonElement} button The Update button, re-enabled unless the
+ *   update is accepted.
  * @returns {Promise<void>}
  */
-async function waitForConfirmation() {
+async function waitForConfirmation(button) {
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     let ota;
@@ -1454,12 +1466,16 @@ async function waitForConfirmation() {
         setTimeout(() => location.reload(), 20000);
         return;
       case 'refused':
+        button.disabled = false;
         return message('ota-msg', 'Refused on the monitor; the update was discarded.', true);
       case 'timedOut':
+        button.disabled = false;
         return message('ota-msg', 'Not confirmed on the monitor in time; the update was discarded.', true);
       case 'failed':
+        button.disabled = false;
         return message('ota-msg', 'Confirmed, but the monitor could not install it.', true);
       default:
+        button.disabled = false;
         return message('ota-msg', 'The update is no longer waiting. Reload the page to see which version runs.', true);
     }
   }
@@ -1515,6 +1531,15 @@ $('#chart').addEventListener('pointerleave', (e) => {
   if (e.pointerType !== 'mouse') return;  // a lifted finger keeps the readout
   chart.hover = null;
   drawChart();
+});
+$('#section-settings').addEventListener('toggle', (e) => {
+  if (e.target.open) loadSettings().catch((err) => message('settings-msg', err.message, true));
+});
+$('#section-wifi').addEventListener('toggle', (e) => {
+  if (e.target.open) loadWifi().catch((err) => message('wifi-msg', err.message, true));
+});
+$('#section-mqtt').addEventListener('toggle', (e) => {
+  if (e.target.open) loadMqtt().catch((err) => message('mqtt-msg', err.message, true));
 });
 selectMetric('co2', false);
 poll();
