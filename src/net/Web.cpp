@@ -947,9 +947,11 @@ esp_err_t postSettings(httpd_req_t* req) {
   const char* error;
   {
     AppLock lock;
+    const bool wasWifiEnabled = ctx.settings->wifiEnabled;
     Settings changed = *ctx.settings;
     error = parseSettings(json.get(), changed);
     if (error == nullptr) {
+      if (wasWifiEnabled && !changed.wifiEnabled) ctx.wifi->deferOff();
       *ctx.settings = changed;
       ctx.ui->settingsChanged();
       addSettings(reply.get(), changed);

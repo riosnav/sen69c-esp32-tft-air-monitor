@@ -133,6 +133,14 @@ void WifiService::begin(Settings& settings) {
 
 void WifiService::loop(uint32_t nowMs) {
   if (setupStopPending_ && due(nowMs, setupStopAtMs_)) stopSetup();
+  if (disconnectPending_ && due(nowMs, disconnectAtMs_)) {
+    disconnectPending_ = false;
+    if (settings_->wifiEnabled && store_.size() > 0 && state_ != WifiState::Off &&
+        store_.find(ssid_) == nullptr) {
+      WiFi.disconnect();
+      searchLater(nowMs);
+    }
+  }
   updateMode(nowMs);
   if (mode_ == WIFI_MODE_NULL) return;
   if (rejoinPending_ && due(nowMs, rejoinAtMs_)) {
@@ -175,6 +183,7 @@ void WifiService::updateMode(uint32_t nowMs) {
     want = WIFI_MODE_STA;
   }
   if (want == mode_) return;
+  if (want == WIFI_MODE_NULL && disconnectPending_) return;
   mode_ = want;
   if (want == WIFI_MODE_NULL) {
     // mDNS starts afresh on the next connection, on the network as it is then.
@@ -392,8 +401,8 @@ bool WifiService::forget(const char* ssid) {
   if (!store_.forget(ssid)) return false;
   if (strcmp(ssid, failedSsid_) == 0) failedSsid_[0] = '\0';
   if (state_ != WifiState::Off && strcmp(ssid, ssid_) == 0) {
-    WiFi.disconnect();
-    searchLater(millis());
+    disconnectPending_ = true;
+    disconnectAtMs_ = millis() + kRejoinDelayMs;
   }
   return true;
 }
@@ -415,6 +424,7 @@ bool WifiService::fixedAddress() const {
 }
 
 void WifiService::forgetAll() {
+  disconnectPending_ = false;
   store_.clear();
   failedSsid_[0] = '\0';
   if (state_ == WifiState::Connected || state_ == WifiState::Connecting) {
@@ -423,8 +433,16 @@ void WifiService::forgetAll() {
   }
 }
 
+void WifiService::deferOff() {
+  if (state_ == WifiState::Connected || state_ == WifiState::Connecting) {
+    disconnectPending_ = true;
+    disconnectAtMs_ = millis() + kRejoinDelayMs;
+  }
+}
+
 void WifiService::startSetup() {
   if (setupActive()) return;
+  disconnectPending_ = false;
   if (!settings_->wifiEnabled) {
     settings_->wifiEnabled = true;
     settings::save(*settings_);
