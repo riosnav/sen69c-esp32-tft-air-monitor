@@ -538,6 +538,8 @@ void WifiService::loopSetup(uint32_t nowMs) {
   if (WiFi.softAPgetStationNum() > 0) {
     setupActivityMs_ = nowMs;
     if (setup_ == SetupState::Waiting) setup_ = SetupState::Joined;
+  } else if (setup_ == SetupState::Joined) {
+    setup_ = SetupState::Waiting;
   }
   if (trialPending_ && !scanning_) {
     trialPending_ = false;
