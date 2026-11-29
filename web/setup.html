@@ -88,19 +88,30 @@ let lostPolls = 0;
 
 /**
  * Sends a request to the monitor: a POST of `body` as JSON, or a GET without
- * one. Through the setup hotspot it needs no web password.
+ * one. Through the setup hotspot it needs no web password. Times out after
+ * `timeoutMs` so channel switches during a trial connection retry promptly.
  * @param {string} path The path, e.g. /api/wifi.
  * @param {Object} [body] What to post.
+ * @param {number} [timeoutMs=5000] How long to wait for the reply, in ms.
  * @returns {Promise<?Object>} The reply's JSON; null if it's empty.
- * @throws {Error} The monitor's reason, if it turns the request down.
+ * @throws {Error} The monitor's reason, if it turns the request down, or an
+ *   abort error on timeout.
  */
-async function request(path, body) {
+async function request(path, body, timeoutMs = 5000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' };
-  const options = body ? { method: 'POST', headers, body: JSON.stringify(body) } : {};
-  const response = await fetch(path, options);
-  const text = await response.text();
-  if (!response.ok) throw new Error(text || response.statusText);
-  return text ? JSON.parse(text) : null;
+  const options = body
+    ? { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal }
+    : { signal: controller.signal };
+  try {
+    const response = await fetch(path, options);
+    const text = await response.text();
+    if (!response.ok) throw new Error(text || response.statusText);
+    return text ? JSON.parse(text) : null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -170,6 +181,9 @@ function choose(ssid, secure, manual) {
   $('#ssid').value = ssid;
   $('#ssid').readOnly = !manual;
   $('#password').value = '';
+  $('#password').type = 'password';
+  $('#show').checked = false;
+  $('#hidden').checked = false;
   $('#password-row').hidden = $('#show-row').hidden = !secure;
   $('#hidden-row').hidden = !manual;
   (manual ? $('#ssid') : secure ? $('#password') : form.querySelector('button')).focus();
