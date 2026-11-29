@@ -70,6 +70,9 @@ class Ui {
   /// @brief Whether Power off was chosen and confirmed in the menu; the screen
   /// then says how to turn the monitor on again.
   bool powerOffRequested() const { return poweringOff_; }
+  /// @brief Whether Factory reset was confirmed in the menu; the main loop
+  /// notifies Home Assistant, erases the settings and restarts.
+  bool factoryResetRequested() const { return factoryReset_; }
   /// @brief Counts down on that screen; the main loop switches off after it.
   /// @param secondsLeft The time left until it switches off, in s.
   void showPoweringOff(uint32_t secondsLeft);
@@ -423,6 +426,7 @@ class Ui {
   uint8_t batteryAcknowledged_ = 0;  ///< The last battery warning acknowledged.
   bool batteryEmpty_ = false;  ///< See showBatteryEmpty().
   bool poweringOff_ = false;  ///< See powerOffRequested().
+  bool factoryReset_ = false;  ///< See factoryResetRequested().
   uint32_t offInS_ = 0;  ///< The Power off countdown, in s.
 
   /// When a button was last used, as millis(); also set to wake the screen.
