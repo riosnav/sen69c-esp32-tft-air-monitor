@@ -217,6 +217,7 @@ void loop() {
       mqtt.shutDown();
     }
   }
+  mqtt.finishStop();
   if (batteryEmpty) {
     delay(kEmptyMessageMs);
     // Without sensor.powerDown(): the battery gauge stays awake (about 20 uA
