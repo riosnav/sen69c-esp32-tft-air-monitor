@@ -370,7 +370,13 @@ void Simulator::step() {
   }
   ui_->update(world.sensor, now);
   if (battery_.empty()) ui_->showBatteryEmpty();
-  if (world.restartRequested) powerOn();
+  if (ui_->factoryResetRequested()) {
+    settings::erase();
+    wifi_.forgetAll();
+    powerOn();
+  } else if (world.restartRequested) {
+    powerOn();
+  }
 }
 
 void Simulator::run(uint32_t ms) {

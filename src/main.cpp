@@ -162,6 +162,7 @@ void loop() {
   const uint32_t now = millis();
   bool batteryEmpty = false;
   bool powerOff = false;
+  bool factoryReset = false;
   {
     AppLock lock;
     sensor.snapshot(latest);
@@ -215,9 +216,22 @@ void loop() {
       powerOff = true;
       Serial.println("Powering off until D1 or D2 is held");
       mqtt.shutDown();
+    } else if (ui.factoryResetRequested()) {
+      factoryReset = true;
+      Serial.println("Factory reset: erasing settings and restarting");
+      mqtt.shutDown();
     }
   }
   mqtt.finishStop();
+  if (factoryReset) {
+    {
+      AppLock lock;
+      settings::erase();
+      wifi.forgetAll();
+    }
+    Serial.flush();
+    ESP.restart();
+  }
   if (batteryEmpty) {
     delay(kEmptyMessageMs);
     // Without sensor.powerDown(): the battery gauge stays awake (about 20 uA

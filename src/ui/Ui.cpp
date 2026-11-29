@@ -416,6 +416,7 @@ void Ui::execute(Item item) {
       showToast("Wi-Fi networks forgotten", millis());
       break;
     case Item::Restart:
+      Serial.flush();
       ESP.restart();
       break;
     case Item::PowerOff:
@@ -423,9 +424,7 @@ void Ui::execute(Item item) {
       offInS_ = power::kOffCountdownS;
       break;
     case Item::FactoryReset:
-      settings::erase();
-      wifi_->forgetAll();
-      ESP.restart();
+      factoryReset_ = true;  // the main loop notifies MQTT, erases and restarts
       break;
     default:
       break;
