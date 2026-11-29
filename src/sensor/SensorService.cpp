@@ -299,12 +299,12 @@ void SensorService::serveGauge() {
 }
 
 bool SensorService::identify() {
-  int8_t product[32] = {};
-  int8_t serial[32] = {};
+  int8_t product[33] = {};
+  int8_t serial[33] = {};
   uint8_t major = 0;
   uint8_t minor = 0;
-  int16_t error = sen_.getProductName(product, sizeof product);
-  if (error == 0) error = sen_.getSerialNumber(serial, sizeof serial);
+  int16_t error = sen_.getProductName(product, sizeof product - 1);
+  if (error == 0) error = sen_.getSerialNumber(serial, sizeof serial - 1);
   if (error == 0) error = sen_.getVersion(major, minor);
 
   Lock lock(mutex_);
@@ -391,8 +391,9 @@ void SensorService::stopMeasurement() {
 }
 
 void SensorService::applyTemperatureOffset() {
-  auto offset = static_cast<int16_t>(lroundf(config_.tempOffsetC * 200));  // degC x200
-  sen_.setTemperatureOffsetParameters(offset, 0, 0, 0);
+  const auto offset = static_cast<int16_t>(lroundf(config_.tempOffsetC * 200));  // degC x200
+  const int16_t error = sen_.setTemperatureOffsetParameters(offset, 0, 0, 0);
+  if (error != 0) Serial.printf("Sensor: could not set temperature offset (error %d)\n", error);
 }
 
 bool SensorService::runHeater() {
@@ -408,6 +409,7 @@ bool SensorService::runHeater() {
     int16_t rh = kUnknownI16;
     int16_t t = kUnknownI16;
     for (uint32_t waited = 0; rh == kUnknownI16 && waited < kHeaterMaxMs; waited += kHeaterPollMs) {
+      serveGauge();
       vTaskDelay(pdMS_TO_TICKS(kHeaterPollMs));
       if (sen_.getShtHeaterMeasurements(rh, t) != 0) rh = kUnknownI16;
     }
