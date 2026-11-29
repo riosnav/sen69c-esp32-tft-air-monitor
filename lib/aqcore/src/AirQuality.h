@@ -33,12 +33,15 @@ struct Thresholds {
 /// @brief Level of `value`, given the level it had before (for hysteresis).
 ///
 /// The hysteresis only applies on the way back from a limit. With limits on
-/// both sides, it only applies on the side the value is on.
+/// both sides, it only applies on the side the previous level came from (or
+/// the side `value` is on when `previousSide` is 0).
 /// @param value The metric's value; NaN if there's none.
 /// @param t The metric's limits.
 /// @param previous The level it had before.
+/// @param previousSide Which side `previous` came from: -1 for low, +1 for
+///   high, 0 if unknown (infer from `value`).
 /// @return Unknown for NaN; otherwise Good, Warning or Alarm.
-Level evaluate(float value, const Thresholds& t, Level previous);
+Level evaluate(float value, const Thresholds& t, Level previous, int8_t previousSide = 0);
 
 /// @brief A metric's starting limits; see the table in the README for their
 /// sources.
@@ -77,6 +80,7 @@ class AirQuality {
  private:
   std::array<Thresholds, kMetricCount> thresholds_;
   std::array<Level, kMetricCount> levels_{};
+  std::array<int8_t, kMetricCount> sides_{};  ///< Side of each non-Good level: -1 low, +1 high, 0 none.
   Level overall_ = Level::Unknown;
   Metric worst_ = Metric::Co2;
 };

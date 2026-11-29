@@ -63,6 +63,32 @@ static void test_level_two_sided() {
   TEST_ASSERT_EQUAL(Level::Warning, evaluate(22, rh, Level::Alarm));
 }
 
+/// Jumping across a two-sided range does not apply hysteresis from the other side.
+static void test_two_sided_jump_does_not_carry_hysteresis() {
+  AirQuality aq;
+  Measurement m;
+  m[Metric::Temperature] = 16.0f;  // low alarm (17/18 .. 26/30, hysteresis 0.5)
+  aq.update(m);
+  TEST_ASSERT_EQUAL(Level::Alarm, aq.level(Metric::Temperature));
+  m[Metric::Temperature] = 25.6f;  // inside upper hysteresis, but came from the low side
+  aq.update(m);
+  TEST_ASSERT_EQUAL(Level::Good, aq.level(Metric::Temperature));
+
+  m[Metric::Temperature] = 31.0f;  // high alarm
+  aq.update(m);
+  TEST_ASSERT_EQUAL(Level::Alarm, aq.level(Metric::Temperature));
+  m[Metric::Temperature] = 18.4f;  // inside lower hysteresis, but came from the high side
+  aq.update(m);
+  TEST_ASSERT_EQUAL(Level::Good, aq.level(Metric::Temperature));
+
+  // Normal recovery from the same side still uses hysteresis.
+  m[Metric::Temperature] = 16.0f;
+  aq.update(m);
+  m[Metric::Temperature] = 18.4f;
+  aq.update(m);
+  TEST_ASSERT_EQUAL(Level::Warning, aq.level(Metric::Temperature));
+}
+
 /// The overall level is the worst among metrics with limits; kPriority breaks ties.
 static void test_overall_is_worst_and_ties_follow_priority() {
   AirQuality aq;
@@ -553,6 +579,7 @@ static int runTests() {
   RUN_TEST(test_level_unknown_for_nan);
   RUN_TEST(test_level_high_side_with_hysteresis);
   RUN_TEST(test_level_two_sided);
+  RUN_TEST(test_two_sided_jump_does_not_carry_hysteresis);
   RUN_TEST(test_overall_is_worst_and_ties_follow_priority);
   RUN_TEST(test_ring_keeps_newest_in_order);
   RUN_TEST(test_group_means_line_up_with_the_newest);
