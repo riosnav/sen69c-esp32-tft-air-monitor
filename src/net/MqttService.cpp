@@ -170,7 +170,12 @@ void MqttService::begin(const Settings& settings, const WifiService& wifi,
 
 void MqttService::loop(const SensorSnapshot& snapshot, const aq::AirQuality& air,
                        uint32_t nowMs) {
-  if (client_ != nullptr && (!wanted() || brokerChanged())) stop();
+  if (client_ != nullptr && (!wanted() || brokerChanged())) {
+    stop();
+    logChanges();
+    return;  // finishStop() destroys it outside AppLock before start() runs
+  }
+  if (stoppingClient_ != nullptr) return;
   if (client_ == nullptr && wanted() && wifi_->state() == WifiState::Connected &&
       (!startTried_ || nowMs - lastStartMs_ >= kStartRetryMs)) {
     startTried_ = true;
@@ -281,16 +286,27 @@ void MqttService::stop() {
   // A clean disconnect doesn't trigger the last will, so say it ourselves:
   // Home Assistant then shows the sensors as unavailable rather than stale.
   // Not when Wi-Fi is down: the client would wait for the network timeout.
-  if (connected_ && wifi_->state() == WifiState::Connected) {
-    esp_mqtt_client_publish(client_, statusTopic_, "offline", 0, 1, 1);
-  }
-  esp_mqtt_client_destroy(client_);  // stops the client's task first
+  stoppingOffline_ = connected_ && wifi_->state() == WifiState::Connected;
+  stoppingClient_ = client_;
   client_ = nullptr;
   connected_ = false;
   justConnected_ = false;
   error_ = Error::None;
   announcedName_[0] = '\0';
   startTried_ = false;  // with new settings, start again right away
+}
+
+void MqttService::finishStop() {
+  if (stoppingClient_ == nullptr) return;
+  if (stoppingOffline_) {
+    esp_mqtt_client_publish(stoppingClient_, statusTopic_, "offline", 0, 1, 1);
+  }
+  esp_mqtt_client_destroy(stoppingClient_);  // stops the client's task first
+  stoppingClient_ = nullptr;
+  stoppingOffline_ = false;
+  connected_ = false;
+  justConnected_ = false;
+  error_ = Error::None;
   Serial.println("MQTT: stopped");
 }
 

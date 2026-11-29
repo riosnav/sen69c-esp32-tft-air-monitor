@@ -67,8 +67,14 @@ class MqttService {
   MqttState state() const;
   /// Why connecting failed, for people; "" otherwise.
   const char* error() const;
-  /// Says "offline" and disconnects, before the monitor switches off.
+  /// @brief Schedules saying "offline" and disconnecting, before the monitor
+  /// switches off or resets; call finishStop() outside AppLock to complete it.
   void shutDown();
+  /// @brief Completes a client stop started by loop() or shutDown().
+  ///
+  /// Destroying the client can wait up to a few seconds while its task finishes
+  /// a network call; calling this outside AppLock keeps web requests moving.
+  void finishStop();
   /// @brief A Silence chosen in Home Assistant since the last call, if any.
   /// @param[out] silence The choice; left as it was if there's none.
   /// @return Whether there was one.
@@ -99,7 +105,7 @@ class MqttService {
   bool brokerChanged() const;
   /// Starts the client with the broker settings; it connects by itself.
   void start();
-  /// Stops the client, saying "offline" first if connected.
+  /// Detaches the client for finishStop() to say "offline" and destroy it.
   void stop();
   /// @brief Sends the discovery message and "online", queued for the
   /// client's task.
@@ -122,6 +128,9 @@ class MqttService {
   char clientId_[24] = "";      ///< `airmonitor-` and the whole MAC address.
 
   esp_mqtt_client_handle_t client_ = nullptr;
+  /// Detached client waiting for finishStop() outside AppLock.
+  esp_mqtt_client_handle_t stoppingClient_ = nullptr;
+  bool stoppingOffline_ = false;  ///< Whether finishStop() should publish "offline" first.
   Broker broker_;  ///< What client_ was started with.
   char announcedName_[sizeof Settings::name] = "";  ///< Empty: announce again.
   bool announcedBattery_ = false;  ///< Whether the announcement had the battery.
